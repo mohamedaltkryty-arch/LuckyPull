@@ -383,6 +383,94 @@ jobs:
           path.write_text(source, encoding="utf-8")
           PY
           sed -i 's/var equipped_effects := loadout_state.get_active_luck_card_effects()/var equipped_effects: Dictionary = loadout_state.get_active_luck_card_effects()/' tests/save_recovery_test.gd
+          sed -i '/^    state_script = null$/d' tests/save_recovery_test.gd
+          if grep -q '^    state_script = null          grep -q 'var equipped_effects: Dictionary = loadout_state.get_active_luck_card_effects()' tests/save_recovery_test.gd
+          grep -q 'Fortress Covenant core HP bonus was not preserved after reload' tests/save_recovery_test.gd
+          grep -q 'Core upgrade did not preserve full HP proportionally with Fortress Covenant equipped' tests/save_recovery_test.gd
+          grep -qx 'config/version="0.9.5"' project.godot
+          grep -qx 'version/name="0.9.5"' export_presets.cfg
+          grep -qx 'version/code=21' export_presets.cfg
+          grep -q 'const SAVE_VERSION := 12' scripts/game_state.gd
+          grep -q 'func equip_luck_card' scripts/game_state.gd
+          grep -q 'func get_active_luck_card_effects' scripts/game_state.gd
+          grep -q 'func calculate_luck_spell_damage' scripts/game_state.gd
+          grep -q 'func get_tower_core_max_hp' scripts/game_state.gd
+          grep -q 'func _render_luck_loadout_panel' scripts/main.gd
+          grep -q 'TEST_MARKER_21' tests/save_recovery_test.gd
+          grep -q 'NEXORA v0.9.5' BUILD_STATUS.md
+          grep -qx 'permissions/internet=false' export_presets.cfg
+          sed -i 's|build/NEXORA-Android-v0.9.3.apk|build/NEXORA-Android-v0.9.5.apk|' export_presets.cfg
+          grep -qx 'export_path="build/NEXORA-Android-v0.9.5.apk"' export_presets.cfg
+
+      - name: Run automated game and save tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "${PROJECT_DIR}"
+          godot --headless --path . --script res://tests/save_recovery_test.gd
+
+      - name: Upload reconstructed source for test diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: NEXORA-v0.9.5-Reconstructed-Project
+          path: .build-source/LuckyPull_Godot4
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Launch main game scene
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "${PROJECT_DIR}"
+          godot --headless --path . --quit-after 5
+
+      - name: Create temporary Android debug key
+        shell: bash
+        run: |
+          set -euo pipefail
+          keytool -genkeypair -noprompt -v \
+            -keystore "${RUNNER_TEMP}/luckypull-debug.keystore" \
+            -storepass android \
+            -alias androiddebugkey \
+            -keypass android \
+            -keyalg RSA -keysize 2048 -validity 10000 \
+            -dname "CN=Android Debug,O=NEXORA,C=IQ"
+
+      - name: Export and verify APK
+        shell: bash
+        env:
+          GODOT_ANDROID_KEYSTORE_DEBUG_PATH: ${{ runner.temp }}/luckypull-debug.keystore
+          GODOT_ANDROID_KEYSTORE_DEBUG_USER: androiddebugkey
+          GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD: android
+        run: |
+          set -euo pipefail
+          cd "${PROJECT_DIR}"
+          mkdir -p build
+          godot --headless --verbose --path . --export-debug "Android" "build/NEXORA-Android-v0.9.5.apk"
+          test -s build/NEXORA-Android-v0.9.5.apk
+          unzip -t build/NEXORA-Android-v0.9.5.apk >/dev/null
+          APK_SHA256="$(sha256sum build/NEXORA-Android-v0.9.5.apk | awk '{print $1}')"
+          APK_SIGNER=""
+          if [[ -n "${ANDROID_HOME:-}" && -x "${ANDROID_HOME}/build-tools/34.0.0/apksigner" ]]; then
+            APK_SIGNER="${ANDROID_HOME}/build-tools/34.0.0/apksigner"
+          elif command -v apksigner >/dev/null 2>&1; then
+            APK_SIGNER="$(command -v apksigner)"
+          else
+            APK_SIGNER="$(find /root /opt /usr/lib -type f -name apksigner -perm -u+x 2>/dev/null | head -n 1 || true)"
+          fi
+          test -n "${APK_SIGNER}"
+          "${APK_SIGNER}" verify --verbose build/NEXORA-Android-v0.9.5.apk
+          printf '### NEXORA 0.9.5 APK\n\n- Godot import, automated tests, scene launch: passed\n- APK export and signature verification: passed\n- SHA-256: `%s`\n' "${APK_SHA256}" >> "${GITHUB_STEP_SUMMARY}"
+
+      - name: Upload installable APK only
+        uses: actions/upload-artifact@v4
+        with:
+          name: NEXORA-v0.9.5-Android-Debug-APK
+          path: .build-source/LuckyPull_Godot4/build/NEXORA-Android-v0.9.5.apk
+          if-no-files-found: error
+          retention-days: 30
+ tests/save_recovery_test.gd; then echo 'Unexpected state_script reset remains in the loadout tests' >&2; exit 1; fi
           grep -q 'var equipped_effects: Dictionary = loadout_state.get_active_luck_card_effects()' tests/save_recovery_test.gd
           grep -q 'Fortress Covenant core HP bonus was not preserved after reload' tests/save_recovery_test.gd
           grep -q 'Core upgrade did not preserve full HP proportionally with Fortress Covenant equipped' tests/save_recovery_test.gd
