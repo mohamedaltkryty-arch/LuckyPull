@@ -434,7 +434,8 @@ jobs:
         run: |
           set -euo pipefail
           cd "${PROJECT_DIR}"
-          timeout 15m godot --headless --path . --script res://tests/save_recovery_test.gd
+          echo "Starting NEXORA 0.9.6 Godot save and progression tests"
+          timeout --signal=TERM --kill-after=30s 5m godot --headless --path . --script res://tests/save_recovery_test.gd
 
       - name: Upload reconstructed source for test diagnostics
         if: always()
