@@ -402,18 +402,45 @@ jobs:
           sed -i 's|build/NEXORA-Android-v0.9.3.apk|build/NEXORA-Android-v0.9.5.apk|' export_presets.cfg
           grep -qx 'export_path="build/NEXORA-Android-v0.9.5.apk"' export_presets.cfg
 
+      - name: Apply NEXORA 0.9.6 Root Tree progression
+        shell: bash
+        run: |
+          set -euo pipefail
+          PARTS="$RUNNER_TEMP/nexora-v096-root-tree-parts.b64"
+          PATCH_XZ="$RUNNER_TEMP/nexora-v096-root-tree.patch.xz"
+          cat project-payload/NEXORA_v0.9.6_root_tree.part*.b64 > "$PARTS"
+          test "$(wc -c < "$PARTS")" -eq 18444
+          base64 --decode "$PARTS" > "$PATCH_XZ"
+          echo "9b31edc9b41ec64b0a1c85a15aa1a80cb6c3fa4cab463245091bd2d857f8c412  $PATCH_XZ" | sha256sum --check -
+          xz --test "$PATCH_XZ"
+          cd "$PROJECT_DIR"
+          xz --decompress --stdout "$PATCH_XZ" | patch --batch --forward -p1
+          grep -qx 'config/version="0.9.6"' project.godot
+          grep -qx 'version/name="0.9.6"' export_presets.cfg
+          grep -qx 'version/code=22' export_presets.cfg
+          grep -qx 'export_path="build/NEXORA-Android-v0.9.6.apk"' export_presets.cfg
+          grep -qx 'permissions/internet=false' export_presets.cfg
+          grep -q 'const SAVE_VERSION := 13' scripts/game_state.gd
+          grep -q 'const ROOT_BRANCHES' scripts/game_state.gd
+          grep -q 'func get_root_tree_info' scripts/game_state.gd
+          grep -q 'func purchase_root_node' scripts/game_state.gd
+          grep -q 'func respec_root_tree' scripts/game_state.gd
+          grep -q 'func repair_tower_cost' scripts/game_state.gd
+          grep -q 'func _render_roots' scripts/main.gd
+          grep -q 'TEST_MARKER_22' tests/save_recovery_test.gd
+
       - name: Run automated game and save tests
         shell: bash
         run: |
           set -euo pipefail
           cd "${PROJECT_DIR}"
-          godot --headless --path . --script res://tests/save_recovery_test.gd
+          timeout 15m godot --headless --path . --script res://tests/save_recovery_test.gd
 
       - name: Upload reconstructed source for test diagnostics
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: NEXORA-v0.9.5-Reconstructed-Project
+          name: NEXORA-v0.9.6-Reconstructed-Project
           path: .build-source/LuckyPull_Godot4
           if-no-files-found: error
           retention-days: 7
@@ -447,10 +474,10 @@ jobs:
           set -euo pipefail
           cd "${PROJECT_DIR}"
           mkdir -p build
-          godot --headless --verbose --path . --export-debug "Android" "build/NEXORA-Android-v0.9.5.apk"
-          test -s build/NEXORA-Android-v0.9.5.apk
-          unzip -t build/NEXORA-Android-v0.9.5.apk >/dev/null
-          APK_SHA256="$(sha256sum build/NEXORA-Android-v0.9.5.apk | awk '{print $1}')"
+          godot --headless --verbose --path . --export-debug "Android" "build/NEXORA-Android-v0.9.6.apk"
+          test -s build/NEXORA-Android-v0.9.6.apk
+          unzip -t build/NEXORA-Android-v0.9.6.apk >/dev/null
+          APK_SHA256="$(sha256sum build/NEXORA-Android-v0.9.6.apk | awk '{print $1}')"
           APK_SIGNER=""
           if [[ -n "${ANDROID_HOME:-}" && -x "${ANDROID_HOME}/build-tools/34.0.0/apksigner" ]]; then
             APK_SIGNER="${ANDROID_HOME}/build-tools/34.0.0/apksigner"
@@ -460,22 +487,22 @@ jobs:
             APK_SIGNER="$(find /root /opt /usr/lib -type f -name apksigner -perm -u+x 2>/dev/null | head -n 1 || true)"
           fi
           test -n "${APK_SIGNER}"
-          "${APK_SIGNER}" verify --verbose build/NEXORA-Android-v0.9.5.apk
-          printf '### NEXORA 0.9.5 APK\n\n- Godot import, automated tests, scene launch: passed\n- APK export and signature verification: passed\n- SHA-256: `%s`\n' "${APK_SHA256}" >> "${GITHUB_STEP_SUMMARY}"
+          "${APK_SIGNER}" verify --verbose build/NEXORA-Android-v0.9.6.apk
+          printf '### NEXORA 0.9.6 APK\n\n- Godot import, automated tests, scene launch: passed\n- APK export and signature verification: passed\n- SHA-256: `%s`\n' "${APK_SHA256}" >> "${GITHUB_STEP_SUMMARY}"
 
       - name: Upload installable APK only
         uses: actions/upload-artifact@v4
         with:
-          name: NEXORA-v0.9.5-Android-Debug-APK
-          path: .build-source/LuckyPull_Godot4/build/NEXORA-Android-v0.9.5.apk
+          name: NEXORA-v0.9.6-Android-Debug-APK
+          path: .build-source/LuckyPull_Godot4/build/NEXORA-Android-v0.9.6.apk
           if-no-files-found: error
           retention-days: 30
  tests/save_recovery_test.gd; then echo 'Unexpected state_script reset remains in the loadout tests' >&2; exit 1; fi
           grep -q 'var equipped_effects: Dictionary = loadout_state.get_active_luck_card_effects()' tests/save_recovery_test.gd
           grep -q 'Fortress Covenant core HP bonus was not preserved after reload' tests/save_recovery_test.gd
           grep -q 'Core upgrade did not preserve full HP proportionally with Fortress Covenant equipped' tests/save_recovery_test.gd
-          grep -qx 'config/version="0.9.5"' project.godot
-          grep -qx 'version/name="0.9.5"' export_presets.cfg
+          grep -qx 'config/version="0.9.6"' project.godot
+          grep -qx 'version/name="0.9.6"' export_presets.cfg
           grep -qx 'version/code=21' export_presets.cfg
           grep -q 'const SAVE_VERSION := 12' scripts/game_state.gd
           grep -q 'func equip_luck_card' scripts/game_state.gd
@@ -484,10 +511,10 @@ jobs:
           grep -q 'func get_tower_core_max_hp' scripts/game_state.gd
           grep -q 'func _render_luck_loadout_panel' scripts/main.gd
           grep -q 'TEST_MARKER_21' tests/save_recovery_test.gd
-          grep -q 'NEXORA v0.9.5' BUILD_STATUS.md
+          grep -q 'NEXORA v0.9.6' BUILD_STATUS.md
           grep -qx 'permissions/internet=false' export_presets.cfg
-          sed -i 's|build/NEXORA-Android-v0.9.3.apk|build/NEXORA-Android-v0.9.5.apk|' export_presets.cfg
-          grep -qx 'export_path="build/NEXORA-Android-v0.9.5.apk"' export_presets.cfg
+          sed -i 's|build/NEXORA-Android-v0.9.3.apk|build/NEXORA-Android-v0.9.6.apk|' export_presets.cfg
+          grep -qx 'export_path="build/NEXORA-Android-v0.9.6.apk"' export_presets.cfg
 
       - name: Run automated game and save tests
         shell: bash
@@ -500,7 +527,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: NEXORA-v0.9.5-Reconstructed-Project
+          name: NEXORA-v0.9.6-Reconstructed-Project
           path: .build-source/LuckyPull_Godot4
           if-no-files-found: error
           retention-days: 7
@@ -534,10 +561,10 @@ jobs:
           set -euo pipefail
           cd "${PROJECT_DIR}"
           mkdir -p build
-          godot --headless --verbose --path . --export-debug "Android" "build/NEXORA-Android-v0.9.5.apk"
-          test -s build/NEXORA-Android-v0.9.5.apk
-          unzip -t build/NEXORA-Android-v0.9.5.apk >/dev/null
-          APK_SHA256="$(sha256sum build/NEXORA-Android-v0.9.5.apk | awk '{print $1}')"
+          godot --headless --verbose --path . --export-debug "Android" "build/NEXORA-Android-v0.9.6.apk"
+          test -s build/NEXORA-Android-v0.9.6.apk
+          unzip -t build/NEXORA-Android-v0.9.6.apk >/dev/null
+          APK_SHA256="$(sha256sum build/NEXORA-Android-v0.9.6.apk | awk '{print $1}')"
           APK_SIGNER=""
           if [[ -n "${ANDROID_HOME:-}" && -x "${ANDROID_HOME}/build-tools/34.0.0/apksigner" ]]; then
             APK_SIGNER="${ANDROID_HOME}/build-tools/34.0.0/apksigner"
@@ -547,13 +574,13 @@ jobs:
             APK_SIGNER="$(find /root /opt /usr/lib -type f -name apksigner -perm -u+x 2>/dev/null | head -n 1 || true)"
           fi
           test -n "${APK_SIGNER}"
-          "${APK_SIGNER}" verify --verbose build/NEXORA-Android-v0.9.5.apk
-          printf '### NEXORA 0.9.5 APK\n\n- Godot import, automated tests, scene launch: passed\n- APK export and signature verification: passed\n- SHA-256: `%s`\n' "${APK_SHA256}" >> "${GITHUB_STEP_SUMMARY}"
+          "${APK_SIGNER}" verify --verbose build/NEXORA-Android-v0.9.6.apk
+          printf '### NEXORA 0.9.6 APK\n\n- Godot import, automated tests, scene launch: passed\n- APK export and signature verification: passed\n- SHA-256: `%s`\n' "${APK_SHA256}" >> "${GITHUB_STEP_SUMMARY}"
 
       - name: Upload installable APK only
         uses: actions/upload-artifact@v4
         with:
-          name: NEXORA-v0.9.5-Android-Debug-APK
-          path: .build-source/LuckyPull_Godot4/build/NEXORA-Android-v0.9.5.apk
+          name: NEXORA-v0.9.6-Android-Debug-APK
+          path: .build-source/LuckyPull_Godot4/build/NEXORA-Android-v0.9.6.apk
           if-no-files-found: error
           retention-days: 30
