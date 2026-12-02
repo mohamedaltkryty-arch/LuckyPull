@@ -322,18 +322,206 @@ jobs:
           grep -q 'NEXORA v0.9.4' BUILD_STATUS.md
           grep -qx 'permissions/internet=false' export_presets.cfg
 
+      - name: Apply NEXORA 0.9.5 Luck Card loadouts and combat integration
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat project-payload/NEXORA_v0.9.5_luck_card_loadouts.part01.b64 project-payload/NEXORA_v0.9.5_luck_card_loadouts.part02.b64 project-payload/NEXORA_v0.9.5_luck_card_loadouts.part03.b64 project-payload/NEXORA_v0.9.5_luck_card_loadouts.part04.b64 project-payload/NEXORA_v0.9.5_luck_card_loadouts.part05.b64 > "$RUNNER_TEMP/nexora-v095.patch.xz.b64"
+          base64 --decode "$RUNNER_TEMP/nexora-v095.patch.xz.b64" > "$RUNNER_TEMP/nexora-v095.patch.xz"
+          echo "f04d9f5704d00fbbadeab70465b7ede7838c8a6a4ad1a0fcb39a67d2af7a8fe4  $RUNNER_TEMP/nexora-v095.patch.xz" | sha256sum --check -
+          xz --test "$RUNNER_TEMP/nexora-v095.patch.xz"
+          xz --decompress --stdout "$RUNNER_TEMP/nexora-v095.patch.xz" > "$RUNNER_TEMP/nexora-v095.patch"
+          cd "$PROJECT_DIR"
+          patch --batch --forward -p1 < "$RUNNER_TEMP/nexora-v095.patch"
+          base64 --decode "$GITHUB_WORKSPACE/project-payload/NEXORA_v0.9.5_core_hp_followup.patch.xz.b64" > "$RUNNER_TEMP/nexora-v095-core-hp.patch.xz"
+          echo "d32baa3105615bf1ab6bb70234d6c74a8b2ea36b59be525cc60ed0f20e40ddac  $RUNNER_TEMP/nexora-v095-core-hp.patch.xz" | sha256sum --check -
+          xz --test "$RUNNER_TEMP/nexora-v095-core-hp.patch.xz"
+          xz --decompress --stdout "$RUNNER_TEMP/nexora-v095-core-hp.patch.xz" > "$RUNNER_TEMP/nexora-v095-core-hp.patch"
+          python3 - <<'PY'
+          from pathlib import Path
+          import os
+          import re
+          patch_path = Path(os.environ["RUNNER_TEMP"]) / "nexora-v095-core-hp.patch"
+          source = patch_path.read_text(encoding="utf-8")
+          sections = re.split(r"(?=^--- )", source, flags=re.MULTILINE)
+          test_sections = [part for part in sections if re.search(r"^--- (?:a/)?tests/save_recovery_test\.gd(?:\s|$)", part, flags=re.MULTILINE)]
+          if len(test_sections) != 1:
+              raise SystemExit("Expected exactly one test-file section in core HP follow-up patch")
+          filtered = "".join(part for part in sections if not re.search(r"^--- (?:a/)?tests/save_recovery_test\.gd(?:\s|$)", part, flags=re.MULTILINE))
+          (Path(os.environ["RUNNER_TEMP"]) / "nexora-v095-core-hp-apply.patch").write_text(filtered, encoding="utf-8")
+          PY
+          patch --batch --forward -p1 < "$RUNNER_TEMP/nexora-v095-core-hp-apply.patch"
+          python3 - <<'PY'
+          from pathlib import Path
+          path = Path("tests/save_recovery_test.gd")
+          source = path.read_text(encoding="utf-8")
+          old_block = """    if loadout_state.select_luck_loadout(0).get("ok", false) != true:
+                  _fail("Could not restore the first saved loadout")
+                  return
+              loadout_state.free()
+          """
+          new_block = """    loadout_state.free()
+
+              var fortress_reload = state_script.new()
+              fortress_reload.load_game()
+              if fortress_reload.get_tower_core_max_hp() != 150 or int(fortress_reload.arcade.get("tower_hp", 0)) != 150:
+                  _fail("Fortress Covenant core HP bonus was not preserved after reload")
+                  return
+              fortress_reload.coins = 1000
+              var core_upgrade_result: Dictionary = fortress_reload.upgrade_tower("core")
+              if not bool(core_upgrade_result.get("ok", false)) or fortress_reload.get_tower_core_max_hp() != 188 or int(fortress_reload.arcade.get("tower_hp", 0)) != 188:
+                  _fail("Core upgrade did not preserve full HP proportionally with Fortress Covenant equipped")
+                  return
+              if fortress_reload.select_luck_loadout(0).get("ok", false) != true:
+                  _fail("Could not restore the first saved loadout")
+                  return
+              fortress_reload.free()
+          """
+          if source.count(old_block) != 1:
+              raise SystemExit("Could not locate the unique core-HP persistence test insertion point")
+          source = source.replace(old_block, new_block, 1)
+          path.write_text(source, encoding="utf-8")
+          PY
+          sed -i 's/var equipped_effects := loadout_state.get_active_luck_card_effects()/var equipped_effects: Dictionary = loadout_state.get_active_luck_card_effects()/' tests/save_recovery_test.gd
+          sed -i '/^    state_script = null$/d' tests/save_recovery_test.gd
+          ! grep -q '^    state_script = null$' tests/save_recovery_test.gd
+          grep -q 'Fortress Covenant core HP bonus was not preserved after reload' tests/save_recovery_test.gd
+          grep -q 'Core upgrade did not preserve full HP proportionally with Fortress Covenant equipped' tests/save_recovery_test.gd
+          grep -qx 'config/version="0.9.5"' project.godot
+          grep -qx 'version/name="0.9.5"' export_presets.cfg
+          grep -qx 'version/code=21' export_presets.cfg
+          grep -q 'const SAVE_VERSION := 12' scripts/game_state.gd
+          grep -q 'func equip_luck_card' scripts/game_state.gd
+          grep -q 'func get_active_luck_card_effects' scripts/game_state.gd
+          grep -q 'func calculate_luck_spell_damage' scripts/game_state.gd
+          grep -q 'func get_tower_core_max_hp' scripts/game_state.gd
+          grep -q 'func _render_luck_loadout_panel' scripts/main.gd
+          grep -q 'TEST_MARKER_21' tests/save_recovery_test.gd
+          grep -q 'NEXORA v0.9.5' BUILD_STATUS.md
+          grep -qx 'permissions/internet=false' export_presets.cfg
+          sed -i 's|build/NEXORA-Android-v0.9.3.apk|build/NEXORA-Android-v0.9.5.apk|' export_presets.cfg
+          grep -qx 'export_path="build/NEXORA-Android-v0.9.5.apk"' export_presets.cfg
+
+      - name: Apply NEXORA 0.9.6 Root Tree progression
+        shell: bash
+        run: |
+          set -euo pipefail
+          PARTS="$RUNNER_TEMP/nexora-v096-root-tree-parts.b64"
+          PATCH_XZ="$RUNNER_TEMP/nexora-v096-root-tree.patch.xz"
+          cat project-payload/NEXORA_v0.9.6_root_tree.part*.b64 > "$PARTS"
+          test "$(wc -c < "$PARTS")" -eq 18444
+          base64 --decode "$PARTS" > "$PATCH_XZ"
+          echo "9b31edc9b41ec64b0a1c85a15aa1a80cb6c3fa4cab463245091bd2d857f8c412  $PATCH_XZ" | sha256sum --check -
+          xz --test "$PATCH_XZ"
+          cd "$PROJECT_DIR"
+          xz --decompress --stdout "$PATCH_XZ" | patch --batch --forward -p1
+          grep -qx 'config/version="0.9.6"' project.godot
+          grep -qx 'version/name="0.9.6"' export_presets.cfg
+          grep -qx 'version/code=22' export_presets.cfg
+          grep -qx 'export_path="build/NEXORA-Android-v0.9.6.apk"' export_presets.cfg
+          grep -qx 'permissions/internet=false' export_presets.cfg
+          grep -q 'const SAVE_VERSION := 13' scripts/game_state.gd
+          grep -q 'const ROOT_BRANCHES' scripts/game_state.gd
+          grep -q 'func get_root_tree_info' scripts/game_state.gd
+          grep -q 'func purchase_root_node' scripts/game_state.gd
+          grep -q 'func respec_root_tree' scripts/game_state.gd
+          grep -q 'func repair_tower_cost' scripts/game_state.gd
+          grep -q 'func _render_roots' scripts/main.gd
+          grep -q 'TEST_MARKER_22' tests/save_recovery_test.gd
+
+          python3 - <<'PY'
+          from pathlib import Path
+
+          state_path = Path("scripts/game_state.gd")
+          state = state_path.read_text(encoding="utf-8")
+          old_definition = '{"id":"root_union", "branch":"union", "name":"اتحاد الجذور", "name_en":"Root Union", "description":"ضرر العناصر والدرع والعملات والمانا +2%", "description_en":"Elemental damage, shield, coins and mana +2%", "cost":5, "requires":[], "effects":{"elemental_damage_pct":2.0,"shield_capacity_pct":2.0,"coin_reward_pct":2.0,"mana_regen_pct":2.0}}'
+          new_definition = '{"id":"root_union", "branch":"union", "name":"اتحاد الجذور", "name_en":"Root Union", "description":"أكمل العقد النهائية للفروع الخمسة لفتح الاتحاد", "description_en":"Complete the final node in all five branches to unlock the union", "cost":5, "requires":["flame_sovereignty", "guardian_living_fortress", "bond_duet", "aether_release", "luck_treasure"], "effects":{"elemental_damage_pct":2.0,"shield_capacity_pct":2.0,"coin_reward_pct":2.0,"mana_regen_pct":2.0}}'
+          if state.count(old_definition) != 1:
+              raise SystemExit("Could not locate the unique Root Union definition")
+          state_path.write_text(state.replace(old_definition, new_definition, 1), encoding="utf-8")
+
+          test_path = Path("tests/save_recovery_test.gd")
+          tests = test_path.read_text(encoding="utf-8")
+          old_test = '''    root_reload.arcade["spell_best"] = 70
+              if not bool(root_reload._root_branch_unlock_info("union").get("unlocked", false)):
+                  _fail("Root Union did not unlock after the seventh region boss")
+                  return
+              root_reload.free()
+          '''
+          new_test = '''    root_reload.arcade["spell_best"] = 70
+              if not bool(root_reload._root_branch_unlock_info("union").get("unlocked", false)):
+                  _fail("Root Union did not unlock after the seventh region boss")
+                  return
+              root_reload.root_points = 5
+              var premature_union: Dictionary = root_reload.purchase_root_node("root_union")
+              if bool(premature_union.get("ok", false)) or root_reload.root_points != 5:
+                  _fail("Root Union was purchasable before all five branch finales were completed")
+                  return
+              root_reload.root_nodes = {
+                  "flame_spark":true, "flame_ember":true, "flame_explosion":true, "flame_sovereignty":true,
+                  "guardian_plate":true, "guardian_deflect":true, "guardian_repair":true, "guardian_living_fortress":true,
+                  "bond_signal":true, "bond_harmony":true, "bond_guard":true, "bond_duet":true,
+                  "aether_flow":true, "aether_pierce":true, "aether_harmony":true, "aether_release":true,
+                  "luck_echo":true, "luck_vault":true, "luck_memory":true, "luck_treasure":true
+              }
+              var valid_union: Dictionary = root_reload.purchase_root_node("root_union")
+              if not bool(valid_union.get("ok", false)) or root_reload.root_points != 0 or not bool(root_reload.root_nodes.get("root_union", false)):
+                  _fail("Root Union could not be purchased after completing all five branch finales")
+                  return
+              root_reload.free()
+
+              if not _clear_test_saves():
+                  _fail("Could not reset Root Union sanitization test")
+                  return
+              if not _write_json(SAVE_PATH, {"save_version":13,"level":3,"root_points":5,"root_nodes":{"root_union":true},"arcade":{"spell_best":70,"tower_best":70,"spell_stage":71,"tower_floor":71,"tower_hp":120,"spell_hp":100}}):
+                  _fail("Could not write inconsistent Root Union save")
+                  return
+              var sanitized_union_state = state_script.new()
+              sanitized_union_state.load_game()
+              if bool(sanitized_union_state.root_nodes.get("root_union", false)):
+                  _fail("Root Union survived save sanitization without all five branch finales")
+                  return
+              sanitized_union_state.free()
+          '''
+          if tests.count(old_test) != 1:
+              raise SystemExit("Could not locate the unique Root Union test insertion point")
+          test_path.write_text(tests.replace(old_test, new_test, 1), encoding="utf-8")
+
+          status_path = Path("BUILD_STATUS.md")
+          status = status_path.read_text(encoding="utf-8")
+          status_line = "- Added a persistent five-branch Root Tree with milestone unlocks, sequential nodes, root points earned from victories, combat/resource effects, and once-daily coin-cost respec.\n"
+          status_note = "- Root Union requires the final node in each of the five branches; inconsistent saves cannot grant it early.\n"
+          if status_line not in status:
+              raise SystemExit("Could not locate Root Tree build-status line")
+          if status_note not in status:
+              status_path.write_text(status.replace(status_line, status_line + status_note, 1), encoding="utf-8")
+
+          changelog_path = Path("CHANGELOG.md")
+          changelog = changelog_path.read_text(encoding="utf-8")
+          changelog_line = "- Added five persistent root branches and the final Root Union node.\n"
+          changelog_note = "- Root Union requires completion of all five branch finales; save sanitization rejects premature unlocks.\n"
+          if changelog_line not in changelog:
+              raise SystemExit("Could not locate Root Tree changelog line")
+          if changelog_note not in changelog:
+              changelog_path.write_text(changelog.replace(changelog_line, changelog_line + changelog_note, 1), encoding="utf-8")
+          PY
+          grep -Fq '"requires":["flame_sovereignty", "guardian_living_fortress", "bond_duet", "aether_release", "luck_treasure"]' scripts/game_state.gd
+          grep -Fq 'Root Union was purchasable before all five branch finales were completed' tests/save_recovery_test.gd
+          grep -Fq 'Root Union survived save sanitization without all five branch finales' tests/save_recovery_test.gd
+
       - name: Run automated game and save tests
         shell: bash
         run: |
           set -euo pipefail
           cd "${PROJECT_DIR}"
-          godot --headless --path . --script res://tests/save_recovery_test.gd
+          echo "Starting NEXORA 0.9.6 Godot save and progression tests"
+          timeout --signal=TERM --kill-after=30s 5m godot --headless --path . --script res://tests/save_recovery_test.gd
 
       - name: Upload reconstructed source for test diagnostics
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: NEXORA-v0.9.4-Reconstructed-Project
+          name: NEXORA-v0.9.6-Reconstructed-Project
           path: .build-source/LuckyPull_Godot4
           if-no-files-found: error
           retention-days: 7
@@ -367,10 +555,10 @@ jobs:
           set -euo pipefail
           cd "${PROJECT_DIR}"
           mkdir -p build
-          godot --headless --verbose --path . --export-debug "Android" "build/NEXORA-Android-v0.9.4.apk"
-          test -s build/NEXORA-Android-v0.9.4.apk
-          unzip -t build/NEXORA-Android-v0.9.4.apk >/dev/null
-          APK_SHA256="$(sha256sum build/NEXORA-Android-v0.9.4.apk | awk '{print $1}')"
+          godot --headless --verbose --path . --export-debug "Android" "build/NEXORA-Android-v0.9.6.apk"
+          test -s build/NEXORA-Android-v0.9.6.apk
+          unzip -t build/NEXORA-Android-v0.9.6.apk >/dev/null
+          APK_SHA256="$(sha256sum build/NEXORA-Android-v0.9.6.apk | awk '{print $1}')"
           APK_SIGNER=""
           if [[ -n "${ANDROID_HOME:-}" && -x "${ANDROID_HOME}/build-tools/34.0.0/apksigner" ]]; then
             APK_SIGNER="${ANDROID_HOME}/build-tools/34.0.0/apksigner"
@@ -380,13 +568,13 @@ jobs:
             APK_SIGNER="$(find /root /opt /usr/lib -type f -name apksigner -perm -u+x 2>/dev/null | head -n 1 || true)"
           fi
           test -n "${APK_SIGNER}"
-          "${APK_SIGNER}" verify --verbose build/NEXORA-Android-v0.9.4.apk
-          printf '### NEXORA 0.9.4 APK\n\n- Godot import, automated tests, scene launch: passed\n- APK export and signature verification: passed\n- SHA-256: `%s`\n' "${APK_SHA256}" >> "${GITHUB_STEP_SUMMARY}"
+          "${APK_SIGNER}" verify --verbose build/NEXORA-Android-v0.9.6.apk
+          printf '### NEXORA 0.9.6 APK\n\n- Godot import, automated tests, scene launch: passed\n- APK export and signature verification: passed\n- SHA-256: `%s`\n' "${APK_SHA256}" >> "${GITHUB_STEP_SUMMARY}"
 
       - name: Upload installable APK only
         uses: actions/upload-artifact@v4
         with:
-          name: NEXORA-v0.9.4-Android-Debug-APK
-          path: .build-source/LuckyPull_Godot4/build/NEXORA-Android-v0.9.4.apk
+          name: NEXORA-v0.9.6-Android-Debug-APK
+          path: .build-source/LuckyPull_Godot4/build/NEXORA-Android-v0.9.6.apk
           if-no-files-found: error
           retention-days: 30
